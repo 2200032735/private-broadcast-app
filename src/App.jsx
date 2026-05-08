@@ -1,24 +1,36 @@
 import "./App.css";
 import { useState, useEffect } from "react";
+import { db } from "./firebase";
+import {
+  collection,
+  addDoc,
+  onSnapshot,
+  getDocs,
+  deleteDoc,
+  doc,
+} from "firebase/firestore";
 
 function App() {
   const [page, setPage] = useState("home");
   const [adminTab, setAdminTab] = useState("dashboard");
   const [userTab, setUserTab] = useState("inbox");
 
-  const [users, setUsers] = useState(
-    JSON.parse(localStorage.getItem("users")) || []
-  );
-  const [messages, setMessages] = useState(
-    JSON.parse(localStorage.getItem("messages")) || []
-  );
-  const [groups, setGroups] = useState(
-    JSON.parse(localStorage.getItem("groups")) || []
-  );
+  const [users, setUsers] = useState([]);
+  const [messages, setMessages] = useState([]);
+  const [groups, setGroups] = useState([]);
 
   const [currentUser, setCurrentUser] = useState(null);
-  const [signupData, setSignupData] = useState({ name: "", email: "", password: "" });
-  const [loginData, setLoginData] = useState({ email: "", password: "" });
+
+  const [signupData, setSignupData] = useState({
+    name: "",
+    email: "",
+    password: "",
+  });
+
+  const [loginData, setLoginData] = useState({
+    email: "",
+    password: "",
+  });
 
   const [adminMsg, setAdminMsg] = useState("");
   const [sendType, setSendType] = useState("all");
@@ -30,29 +42,40 @@ function App() {
   const [groupMembers, setGroupMembers] = useState([]);
 
   useEffect(() => {
-    localStorage.setItem("users", JSON.stringify(users));
-  }, [users]);
+    const unsubUsers = onSnapshot(collection(db, "users"), (snapshot) => {
+      setUsers(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
+    });
 
-  useEffect(() => {
-    localStorage.setItem("messages", JSON.stringify(messages));
-  }, [messages]);
+    const unsubMessages = onSnapshot(collection(db, "messages"), (snapshot) => {
+      setMessages(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
+    });
 
-  useEffect(() => {
-    localStorage.setItem("groups", JSON.stringify(groups));
-  }, [groups]);
+    const unsubGroups = onSnapshot(collection(db, "groups"), (snapshot) => {
+      setGroups(snapshot.docs.map((d) => ({ id: d.id, ...d.data() })));
+    });
 
-  const signup = () => {
+    return () => {
+      unsubUsers();
+      unsubMessages();
+      unsubGroups();
+    };
+  }, []);
+
+  const signup = async () => {
     if (!signupData.name || !signupData.email || !signupData.password) {
       alert("Please fill all fields");
       return;
     }
 
-    if (users.find((user) => user.email === signupData.email)) {
+    const exists = users.find((user) => user.email === signupData.email);
+
+    if (exists) {
       alert("User already exists");
       return;
     }
 
-    setUsers([...users, signupData]);
+    await addDoc(collection(db, "users"), signupData);
+
     alert("Signup Successful");
     setSignupData({ name: "", email: "", password: "" });
     setPage("userLogin");
@@ -60,7 +83,9 @@ function App() {
 
   const login = () => {
     const found = users.find(
-      (user) => user.email === loginData.email && user.password === loginData.password
+      (user) =>
+        user.email === loginData.email &&
+        user.password === loginData.password
     );
 
     if (!found) {
@@ -75,7 +100,10 @@ function App() {
   };
 
   const adminLogin = () => {
-    if (loginData.email === "navapetshashankreddy@gmail.com" && loginData.password === "shashank1") {
+    if (
+      loginData.email === "navapetshashankreddy@gmail.com" &&
+      loginData.password === "Hanuman1"
+    ) {
       setAdminTab("dashboard");
       setLoginData({ email: "", password: "" });
       setPage("adminDashboard");
@@ -85,7 +113,7 @@ function App() {
     alert("Wrong Admin Credentials");
   };
 
-  const createGroup = () => {
+  const createGroup = async () => {
     if (!groupName.trim()) {
       alert("Enter group name");
       return;
@@ -96,13 +124,11 @@ function App() {
       return;
     }
 
-    const newGroup = {
-      id: Date.now(),
+    await addDoc(collection(db, "groups"), {
       name: groupName,
       members: groupMembers,
-    };
+    });
 
-    setGroups([...groups, newGroup]);
     setGroupName("");
     setGroupMembers([]);
     alert("Group Created Successfully");
@@ -110,7 +136,7 @@ function App() {
 
   const toggleGroupMember = (email) => {
     if (groupMembers.includes(email)) {
-      setGroupMembers(groupMembers.filter((member) => member !== email));
+      setGroupMembers(groupMembers.filter((m) => m !== email));
     } else {
       setGroupMembers([...groupMembers, email]);
     }
@@ -118,13 +144,13 @@ function App() {
 
   const toggleSelectedUser = (email) => {
     if (selectedUsers.includes(email)) {
-      setSelectedUsers(selectedUsers.filter((user) => user !== email));
+      setSelectedUsers(selectedUsers.filter((u) => u !== email));
     } else {
       setSelectedUsers([...selectedUsers, email]);
     }
   };
 
-  const sendMessage = () => {
+  const sendMessage = async () => {
     if (adminMsg.trim() === "") {
       alert("Please enter message");
       return;
@@ -145,8 +171,7 @@ function App() {
       return;
     }
 
-    const newMessage = {
-      id: Date.now(),
+    await addDoc(collection(db, "messages"), {
       text: adminMsg,
       sender: "Shashank",
       time: new Date().toLocaleString(),
@@ -158,9 +183,8 @@ function App() {
           ? selectedUsers
           : "",
       targetGroup: sendType === "group" ? selectedGroup : "",
-    };
+    });
 
-    setMessages([...messages, newMessage]);
     setAdminMsg("");
     setSelectedUser("");
     setSelectedUsers([]);
@@ -172,8 +196,13 @@ function App() {
     alert("Message Sent");
   };
 
-  const clearMessages = () => {
-    setMessages([]);
+  const clearMessages = async () => {
+    const snapshot = await getDocs(collection(db, "messages"));
+
+    snapshot.forEach(async (item) => {
+      await deleteDoc(doc(db, "messages", item.id));
+    });
+
     alert("Messages Cleared");
   };
 
@@ -187,7 +216,8 @@ function App() {
     }
 
     if (msg.type === "multiple") {
-      return Array.isArray(msg.targetUser) && msg.targetUser.includes(currentUser.email);
+      return Array.isArray(msg.targetUser) &&
+        msg.targetUser.includes(currentUser.email);
     }
 
     if (msg.type === "group") {
@@ -238,14 +268,18 @@ function App() {
             className="input"
             placeholder="Full Name"
             value={signupData.name}
-            onChange={(e) => setSignupData({ ...signupData, name: e.target.value })}
+            onChange={(e) =>
+              setSignupData({ ...signupData, name: e.target.value })
+            }
           />
 
           <input
             className="input"
             placeholder="Email"
             value={signupData.email}
-            onChange={(e) => setSignupData({ ...signupData, email: e.target.value })}
+            onChange={(e) =>
+              setSignupData({ ...signupData, email: e.target.value })
+            }
           />
 
           <input
@@ -253,7 +287,9 @@ function App() {
             className="input"
             placeholder="Password"
             value={signupData.password}
-            onChange={(e) => setSignupData({ ...signupData, password: e.target.value })}
+            onChange={(e) =>
+              setSignupData({ ...signupData, password: e.target.value })
+            }
           />
 
           <button className="btn" onClick={signup}>
@@ -274,7 +310,9 @@ function App() {
             className="input"
             placeholder="Email"
             value={loginData.email}
-            onChange={(e) => setLoginData({ ...loginData, email: e.target.value })}
+            onChange={(e) =>
+              setLoginData({ ...loginData, email: e.target.value })
+            }
           />
 
           <input
@@ -282,7 +320,9 @@ function App() {
             className="input"
             placeholder="Password"
             value={loginData.password}
-            onChange={(e) => setLoginData({ ...loginData, password: e.target.value })}
+            onChange={(e) =>
+              setLoginData({ ...loginData, password: e.target.value })
+            }
           />
 
           <button className="btn" onClick={login}>
@@ -307,7 +347,9 @@ function App() {
             className="input"
             placeholder="Admin Email"
             value={loginData.email}
-            onChange={(e) => setLoginData({ ...loginData, email: e.target.value })}
+            onChange={(e) =>
+              setLoginData({ ...loginData, email: e.target.value })
+            }
           />
 
           <input
@@ -315,7 +357,9 @@ function App() {
             className="input"
             placeholder="Admin Password"
             value={loginData.password}
-            onChange={(e) => setLoginData({ ...loginData, password: e.target.value })}
+            onChange={(e) =>
+              setLoginData({ ...loginData, password: e.target.value })
+            }
           />
 
           <button className="btn" onClick={adminLogin}>
@@ -323,7 +367,7 @@ function App() {
           </button>
 
           <p style={{ marginTop: "15px", color: "lightgray", fontSize: "14px" }}>
-            admin@gmail.com / admin123
+            navapetshashankreddy@gmail.com / Hanuman1
           </p>
 
           <button className="btn" onClick={() => setPage("home")}>
@@ -401,8 +445,8 @@ function App() {
                     No Users Yet
                   </p>
                 ) : (
-                  users.map((user, index) => (
-                    <div className="message" key={index}>
+                  users.map((user) => (
+                    <div className="message" key={user.id}>
                       <h4>{user.name}</h4>
                       <p>{user.email}</p>
                     </div>
@@ -424,23 +468,17 @@ function App() {
 
                 <h3 style={{ marginTop: "20px" }}>Select Members</h3>
 
-                {users.length === 0 ? (
-                  <p style={{ marginTop: "15px", color: "lightgray" }}>
-                    No users available. Create users first.
-                  </p>
-                ) : (
-                  users.map((user, index) => (
-                    <label className="message" key={index} style={{ display: "block" }}>
-                      <input
-                        type="checkbox"
-                        checked={groupMembers.includes(user.email)}
-                        onChange={() => toggleGroupMember(user.email)}
-                        style={{ marginRight: "10px" }}
-                      />
-                      {user.name} - {user.email}
-                    </label>
-                  ))
-                )}
+                {users.map((user) => (
+                  <label className="message" key={user.id} style={{ display: "block" }}>
+                    <input
+                      type="checkbox"
+                      checked={groupMembers.includes(user.email)}
+                      onChange={() => toggleGroupMember(user.email)}
+                      style={{ marginRight: "10px" }}
+                    />
+                    {user.name} - {user.email}
+                  </label>
+                ))}
 
                 <button className="btn" onClick={createGroup}>
                   Create Group
@@ -488,8 +526,8 @@ function App() {
                     onChange={(e) => setSelectedUser(e.target.value)}
                   >
                     <option value="">Select User</option>
-                    {users.map((user, index) => (
-                      <option key={index} value={user.email}>
+                    {users.map((user) => (
+                      <option key={user.id} value={user.email}>
                         {user.name} - {user.email}
                       </option>
                     ))}
@@ -500,27 +538,21 @@ function App() {
                   <div className="messageBox" style={{ marginTop: "20px" }}>
                     <h3>Select Multiple Users</h3>
 
-                    {users.length === 0 ? (
-                      <p style={{ marginTop: "15px", color: "lightgray" }}>
-                        No users available
-                      </p>
-                    ) : (
-                      users.map((user, index) => (
-                        <label
-                          className="message"
-                          key={index}
-                          style={{ display: "block", marginBottom: "10px" }}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={selectedUsers.includes(user.email)}
-                            onChange={() => toggleSelectedUser(user.email)}
-                            style={{ marginRight: "10px" }}
-                          />
-                          {user.name} - {user.email}
-                        </label>
-                      ))
-                    )}
+                    {users.map((user) => (
+                      <label
+                        className="message"
+                        key={user.id}
+                        style={{ display: "block", marginBottom: "10px" }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={selectedUsers.includes(user.email)}
+                          onChange={() => toggleSelectedUser(user.email)}
+                          style={{ marginRight: "10px" }}
+                        />
+                        {user.name} - {user.email}
+                      </label>
+                    ))}
                   </div>
                 )}
 
@@ -544,12 +576,6 @@ function App() {
                   placeholder="Type Message..."
                   value={adminMsg}
                   onChange={(e) => setAdminMsg(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey) {
-                      e.preventDefault();
-                      sendMessage();
-                    }
-                  }}
                   rows="4"
                 />
 
@@ -557,7 +583,11 @@ function App() {
                   Send Message
                 </button>
 
-                <button className="btn" style={{ background: "red" }} onClick={clearMessages}>
+                <button
+                  className="btn"
+                  style={{ background: "red" }}
+                  onClick={clearMessages}
+                >
                   Clear Messages
                 </button>
               </div>
@@ -593,6 +623,7 @@ function App() {
             {userGroups.length > 0 && (
               <div className="messageBox" style={{ marginBottom: "20px" }}>
                 <h2>Your Groups</h2>
+
                 {userGroups.map((group) => (
                   <div className="message" key={group.id}>
                     <h4>⭐ {group.name}</h4>
